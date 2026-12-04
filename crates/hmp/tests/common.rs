@@ -10,6 +10,7 @@ pub enum Fake<'a> {
     Prints(&'a str),
     Fails,
     Hangs,
+    Cli { version: &'a str },
     PrintsEnv(&'a str),
 }
 
@@ -19,6 +20,9 @@ pub fn fake_bin(dir: &Path, name: &str, fake: Fake) -> PathBuf {
         Fake::Prints(text) => format!("echo {text}"),
         Fake::Fails => "exit /b 1".to_owned(),
         Fake::Hangs => "ping -n 11 127.0.0.1 >nul".to_owned(),
+        Fake::Cli { version } => format!(
+            "if \"%~1\"==\"--version\" goto version\r\necho ARGS %*\r\nexit /b 3\r\n:version\r\necho {version}"
+        ),
         Fake::PrintsEnv(var) => format!("echo {var}=%{var}%"),
     };
 
@@ -36,6 +40,9 @@ pub fn fake_bin(dir: &Path, name: &str, fake: Fake) -> PathBuf {
         Fake::Prints(text) => format!("echo '{text}'"),
         Fake::Fails => "exit 1".to_owned(),
         Fake::Hangs => "sleep 10".to_owned(),
+        Fake::Cli { version } => format!(
+            "if [ \"$1\" = --version ]; then echo '{version}'; exit 0; fi\necho \"ARGS $*\"\nexit 3"
+        ),
         Fake::PrintsEnv(var) => format!("echo \"{var}=${var}\""),
     };
 

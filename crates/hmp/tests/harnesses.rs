@@ -7,7 +7,7 @@ use crate::common::detected;
 
 #[test]
 fn registers_requested_harnesses() {
-    for id in ["claude-code", "codex"] {
+    for id in ["claude-code", "codex", "pi", "opencode", "goose"] {
         assert!(harness(id).is_some(), "{id} is not registered");
     }
 }

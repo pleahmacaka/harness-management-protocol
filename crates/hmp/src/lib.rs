@@ -30,6 +30,9 @@
 
 mod claude_code;
 mod codex;
+mod goose;
+mod opencode;
+mod pi;
 mod scan;
 
 use std::cmp::Reverse;
@@ -40,10 +43,13 @@ use std::process::Command;
 
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
+pub use goose::Goose;
+pub use opencode::OpenCode;
+pub use pi::Pi;
 pub use scan::scan;
 
 /// Every supported harness.
-pub static HARNESSES: [&dyn Harness; 2] = [&ClaudeCode, &Codex];
+pub static HARNESSES: [&dyn Harness; 5] = [&ClaudeCode, &Codex, &Pi, &OpenCode, &Goose];
 
 /// Looks up a harness by its id, such as `claude-code`.
 pub fn harness(id: &str) -> Option<&'static dyn Harness> {
@@ -196,6 +202,12 @@ fn env_or_home(install: &Install, var: &str, parts: &[&str]) -> Option<PathBuf> 
 
 fn has_any(dir: &Path, files: &[&str]) -> bool {
     files.iter().any(|file| dir.join(file).exists())
+}
+
+fn native(args: &[&str]) -> AcpSupport {
+    AcpSupport::Native {
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    }
 }
 
 fn find_adapter(bin: &str, registry_id: &str) -> AcpSupport {
