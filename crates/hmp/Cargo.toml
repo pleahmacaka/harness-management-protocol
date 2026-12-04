@@ -6,6 +6,21 @@ description = "Detect, install, profile and launch coding agent harnesses as ACP
 readme = "../../README.md"
 keywords = ["acp", "agent", "harness", "claude", "codex"]
 categories = ["development-tools"]
+autotests = false
 
 [lib]
 name = "hmp"
+
+[dependencies]
+dirs = "7.0.0"
+tokio = { version = "1.54.1", features = ["process", "time"] }
+which = "8.0.6"
+
+[dev-dependencies]
+temp-env = "0.3.6"
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt", "macros"] }
+
+[[test]]
+name = "hmp"
+path = "tests/main.rs"
