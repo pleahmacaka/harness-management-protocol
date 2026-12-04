@@ -28,6 +28,7 @@
 
 #![warn(missing_docs)]
 
+mod catalog;
 mod claude_code;
 mod codex;
 mod goose;
@@ -40,6 +41,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
@@ -48,8 +50,15 @@ pub use opencode::OpenCode;
 pub use pi::Pi;
 pub use scan::scan;
 
-/// Every supported harness.
-pub static HARNESSES: [&dyn Harness; 5] = [&ClaudeCode, &Codex, &Pi, &OpenCode, &Goose];
+/// Every supported harness: the dedicated modules first, then the catalog entries.
+pub static HARNESSES: LazyLock<Vec<&'static dyn Harness>> = LazyLock::new(|| {
+    let modules: [&'static dyn Harness; 5] = [&ClaudeCode, &Codex, &Pi, &OpenCode, &Goose];
+
+    modules
+        .into_iter()
+        .chain(catalog::SPECS.iter().map(|spec| spec as &dyn Harness))
+        .collect()
+});
 
 /// Looks up a harness by its id, such as `claude-code`.
 pub fn harness(id: &str) -> Option<&'static dyn Harness> {

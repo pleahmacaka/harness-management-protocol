@@ -1,5 +1,6 @@
 mod common;
 
+mod catalog;
 mod claude_code;
 mod codex;
 mod goose;

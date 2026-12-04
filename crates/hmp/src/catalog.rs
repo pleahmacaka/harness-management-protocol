@@ -1,0 +1,188 @@
+use std::path::PathBuf;
+use std::process::Command;
+
+use crate::{
+    AcpSupport, Detected, Harness, Install, Source, adapter, find_adapter, home_join, native,
+    native_command,
+};
+
+pub(crate) enum Acp {
+    Native {
+        args: &'static [&'static str],
+        env: &'static [(&'static str, &'static str)],
+    },
+    Adapter {
+        bin: &'static str,
+        registry_id: &'static str,
+    },
+    None,
+}
+
+pub(crate) struct Spec {
+    id: &'static str,
+    bins: &'static [&'static str],
+    acp: Acp,
+    state_home: &'static [&'static str],
+}
+
+impl Spec {
+    fn state_dir(&self) -> Option<PathBuf> {
+        if self.state_home.is_empty() {
+            return None;
+        }
+
+        home_join(self.state_home)
+    }
+}
+
+impl Harness for Spec {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn bin_names(&self) -> &'static [&'static str] {
+        self.bins
+    }
+
+    fn probe(&self, install: Install, source: Source) -> Detected {
+        let acp = match self.acp {
+            Acp::Native { args, .. } => native(args),
+            Acp::Adapter { bin, registry_id } => find_adapter(bin, registry_id),
+            Acp::None => AcpSupport::None,
+        };
+
+        Detected {
+            state_dir: self.state_dir(),
+            install,
+            source,
+            logged_in: None,
+            acp,
+        }
+    }
+
+    fn acp_command(&self, detected: &Detected) -> Option<Command> {
+        let mut command = native_command(detected).or_else(|| adapter(detected))?;
+
+        if let Acp::Native { env, .. } = self.acp {
+            command.envs(env.iter().copied());
+        }
+
+        Some(command)
+    }
+}
+
+const fn native_cli(
+    id: &'static str,
+    bins: &'static [&'static str],
+    args: &'static [&'static str],
+) -> Spec {
+    Spec {
+        id,
+        bins,
+        acp: Acp::Native { args, env: &[] },
+        state_home: &[],
+    }
+}
+
+const fn with_state(spec: Spec, state_home: &'static [&'static str]) -> Spec {
+    Spec { state_home, ..spec }
+}
+
+pub(crate) static SPECS: &[Spec] = &[
+    with_state(native_cli("omp", &["omp"], &["acp"]), &[".omp", "agent"]),
+    with_state(native_cli("gemini", &["gemini"], &["--acp"]), &[".gemini"]),
+    with_state(
+        native_cli("copilot", &["copilot"], &["--acp"]),
+        &[".copilot"],
+    ),
+    with_state(
+        native_cli("cursor", &["cursor-agent"], &["acp"]),
+        &[".cursor"],
+    ),
+    with_state(
+        native_cli("antigravity", &["agy"], &["acp"]),
+        &[".gemini", "antigravity-cli"],
+    ),
+    with_state(native_cli("qwen", &["qwen"], &["--acp"]), &[".qwen"]),
+    with_state(native_cli("kimi", &["kimi"], &["acp"]), &[".kimi"]),
+    with_state(
+        native_cli(
+            "droid",
+            &["droid"],
+            &["exec", "--output-format", "acp-daemon"],
+        ),
+        &[".factory"],
+    ),
+    with_state(native_cli("auggie", &["auggie"], &["--acp"]), &[".augment"]),
+    with_state(native_cli("cline", &["cline"], &["--acp"]), &[".cline"]),
+    with_state(
+        native_cli("codebuddy", &["codebuddy", "cbc"], &["--acp"]),
+        &[".codebuddy"],
+    ),
+    with_state(
+        native_cli("grok", &["grok"], &["agent", "stdio"]),
+        &[".grok"],
+    ),
+    with_state(
+        native_cli("openhands", &["openhands"], &["acp"]),
+        &[".openhands"],
+    ),
+    native_cli("kilo", &["kilo", "kilocode"], &["acp"]),
+    native_cli("devin", &["devin"], &["acp"]),
+    native_cli("kiro", &["kiro-cli"], &["acp"]),
+    native_cli("junie", &["junie"], &["--acp=true"]),
+    native_cli("qoder", &["qodercli", "qoder"], &["--acp"]),
+    native_cli("poolside", &["pool"], &["acp"]),
+    native_cli("cortex", &["cortex"], &["acp", "serve"]),
+    native_cli("bob", &["bob"], &["acp"]),
+    native_cli("autohand", &["autohand"], &["--acp"]),
+    native_cli("dimcode", &["dimcode"], &["acp"]),
+    native_cli("dirac", &["dirac"], &["--acp"]),
+    native_cli("nova", &["nova"], &["acp"]),
+    native_cli("kimchi", &["kimchi"], &["--mode", "acp"]),
+    native_cli("crow-cli", &["crow-cli"], &["acp"]),
+    native_cli("stakpak", &["stakpak"], &["acp"]),
+    Spec {
+        acp: Acp::Native {
+            args: &["acp"],
+            env: &[("VT_ACP_ENABLED", "1")],
+        },
+        ..native_cli("vtcode", &["vtcode"], &[])
+    },
+    Spec {
+        acp: Acp::Native {
+            args: &["acp"],
+            env: &[("MUSE_EXPERIMENTAL_ACP", "on")],
+        },
+        ..native_cli("muse", &["muse"], &[])
+    },
+    Spec {
+        acp: Acp::Adapter {
+            bin: "amp-acp",
+            registry_id: "amp-acp",
+        },
+        ..native_cli("amp", &["amp"], &[])
+    },
+    Spec {
+        acp: Acp::Adapter {
+            bin: "vibe-acp",
+            registry_id: "mistral-vibe",
+        },
+        ..with_state(native_cli("vibe", &["vibe"], &[]), &[".vibe"])
+    },
+    Spec {
+        acp: Acp::Adapter {
+            bin: "letta-acp",
+            registry_id: "letta-acp",
+        },
+        ..native_cli("letta", &["letta"], &[])
+    },
+    Spec {
+        acp: Acp::None,
+        ..native_cli("aider", &["aider"], &[])
+    },
+    Spec {
+        acp: Acp::None,
+        ..native_cli("crush", &["crush"], &[])
+    },
+];

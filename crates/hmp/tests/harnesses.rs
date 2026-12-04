@@ -6,8 +6,19 @@ use hmp::{AcpSupport, HARNESSES, harness};
 use crate::common::detected;
 
 #[test]
-fn registers_requested_harnesses() {
-    for id in ["claude-code", "codex", "pi", "opencode", "goose"] {
+fn registers_requested_and_registry_harnesses() {
+    for id in [
+        "claude-code",
+        "codex",
+        "pi",
+        "omp",
+        "opencode",
+        "goose",
+        "gemini",
+        "copilot",
+        "cursor",
+        "aider",
+    ] {
         assert!(harness(id).is_some(), "{id} is not registered");
     }
 }
