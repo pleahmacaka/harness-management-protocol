@@ -1,0 +1,165 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use tempfile::tempdir;
+
+const HMP: &str = env!("CARGO_BIN_EXE_hmp");
+
+const HARNESS_IDS: [&str; 6] = ["claude-code", "codex", "pi", "omp", "gemini", "aider"];
+
+enum Fake<'a> {
+    Cli { version: &'a str },
+    PrintsEnv(&'a str),
+}
+
+#[cfg(windows)]
+fn fake_bin(dir: &Path, name: &str, fake: Fake) -> PathBuf {
+    let body = match fake {
+        Fake::Cli { version } => format!(
+            "if \"%~1\"==\"--version\" goto version\r\necho ARGS %*\r\nexit /b 3\r\n:version\r\necho {version}"
+        ),
+        Fake::PrintsEnv(var) => format!("echo {var}=%{var}%"),
+    };
+
+    let path = dir.join(format!("{name}.cmd"));
+    fs::write(&path, format!("@echo off\r\n{body}\r\n")).unwrap();
+
+    path
+}
+
+#[cfg(unix)]
+fn fake_bin(dir: &Path, name: &str, fake: Fake) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+
+    let body = match fake {
+        Fake::Cli { version } => format!(
+            "if [ \"$1\" = --version ]; then echo '{version}'; exit 0; fi\necho \"ARGS $*\"\nexit 3"
+        ),
+        Fake::PrintsEnv(var) => format!("echo \"{var}=${var}\""),
+    };
+
+    let path = dir.join(name);
+    fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+
+    path
+}
+
+fn hmp_with_path(path: &Path) -> Command {
+    let mut command = Command::new(HMP);
+    command.env("PATH", path);
+
+    command
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim().to_owned()
+}
+
+fn assert_same_file(actual: &Path, expected: &Path) {
+    assert_eq!(
+        fs::canonicalize(actual).unwrap(),
+        fs::canonicalize(expected).unwrap()
+    );
+}
+
+#[test]
+fn help_lists_every_command() {
+    let output = Command::new(HMP).arg("--help").output().unwrap();
+    let stdout = text(&output.stdout);
+
+    assert!(output.status.success());
+
+    for command in ["detect", "acp"] {
+        assert!(stdout.contains(command), "help is missing {command}");
+    }
+}
+
+#[test]
+fn acp_rejects_unknown_harness_and_lists_valid_ids() {
+    let output = Command::new(HMP).args(["acp", "unknown"]).output().unwrap();
+    let stderr = text(&output.stderr);
+
+    assert_eq!(output.status.code(), Some(2));
+
+    for id in HARNESS_IDS {
+        assert!(stderr.contains(id), "error is missing {id}");
+    }
+}
+
+#[test]
+fn detect_lists_install_found_on_path() {
+    let bins = tempdir().unwrap();
+    let data = tempdir().unwrap();
+    fs::create_dir(data.path().join("opencode")).unwrap();
+    fs::write(data.path().join("opencode").join("auth.json"), "{}").unwrap();
+    let opencode = fake_bin(
+        bins.path(),
+        "opencode",
+        Fake::Cli {
+            version: "opencode v9.9.9",
+        },
+    );
+
+    let output = hmp_with_path(bins.path())
+        .env("XDG_DATA_HOME", data.path())
+        .arg("detect")
+        .output()
+        .unwrap();
+
+    let stdout = text(&output.stdout);
+    let row = stdout
+        .lines()
+        .find(|line| line.contains("9.9.9"))
+        .unwrap_or_else(|| panic!("fake opencode missing from:\n{stdout}"));
+
+    let columns: Vec<&str> = row.split_whitespace().take(5).collect();
+
+    assert!(output.status.success());
+    assert!(stdout.starts_with("HARNESS"));
+    assert_eq!(columns, ["opencode", "9.9.9", "PATH", "yes", "native"]);
+    assert!(
+        row.to_lowercase()
+            .ends_with(&opencode.display().to_string().to_lowercase())
+    );
+}
+
+#[test]
+fn acp_runs_native_harness_and_returns_its_exit_code() {
+    let bins = tempdir().unwrap();
+    fake_bin(bins.path(), "opencode", Fake::Cli { version: "1.0.0" });
+
+    let output = hmp_with_path(bins.path())
+        .args(["acp", "opencode"])
+        .output()
+        .unwrap();
+
+    assert_eq!(text(&output.stdout), "ARGS acp");
+    assert_eq!(output.status.code(), Some(3));
+}
+
+#[test]
+fn acp_points_adapter_at_detected_harness() {
+    let bins = tempdir().unwrap();
+    let codex = fake_bin(
+        bins.path(),
+        "codex",
+        Fake::Cli {
+            version: "codex-cli 0.1.0",
+        },
+    );
+    fake_bin(bins.path(), "codex-acp", Fake::PrintsEnv("CODEX_PATH"));
+
+    let output = hmp_with_path(bins.path())
+        .args(["acp", "codex"])
+        .output()
+        .unwrap();
+    let stdout = text(&output.stdout);
+    let value = stdout
+        .strip_prefix("CODEX_PATH=")
+        .unwrap_or_else(|| panic!("unexpected adapter output: {stdout:?}"));
+
+    assert!(output.status.success());
+    assert_same_file(Path::new(value), &codex);
+}
