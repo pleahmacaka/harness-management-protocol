@@ -1,3 +1,5 @@
+mod tui;
+
 use std::process::{ExitCode, ExitStatus};
 
 use anyhow::{Context, Result};
@@ -26,6 +28,9 @@ enum Cmd {
         #[arg(value_parser = harness_ids())]
         harness: String,
     },
+
+    #[command(about = "Browse detected installs")]
+    Tui,
 }
 
 fn harness_ids() -> PossibleValuesParser {
@@ -42,6 +47,7 @@ fn main() -> Result<ExitCode> {
     match cli.command {
         Cmd::Detect => print_table(&scan()),
         Cmd::Acp { harness } => return run_acp(&harness, &scan()),
+        Cmd::Tui => tui::run(scan)?,
     }
 
     Ok(ExitCode::SUCCESS)

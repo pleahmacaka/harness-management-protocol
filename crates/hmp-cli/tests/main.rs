@@ -71,7 +71,7 @@ fn help_lists_every_command() {
 
     assert!(output.status.success());
 
-    for command in ["detect", "acp"] {
+    for command in ["detect", "acp", "tui"] {
         assert!(stdout.contains(command), "help is missing {command}");
     }
 }
