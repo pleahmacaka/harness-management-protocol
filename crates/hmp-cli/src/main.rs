@@ -1,10 +1,10 @@
 mod tui;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
-use std::process::{ExitCode, ExitStatus};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, ExitStatus};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
 use hmp::{
@@ -18,7 +18,13 @@ const STALE_AFTER_SECS: i64 = 3600;
 #[command(
     name = "hmp",
     version,
-    about = "Detect, install and launch coding agent harnesses"
+    about = "Detect, install and launch coding agent harnesses",
+    after_help = "Launch a harness:
+  hmp <harness> list                Numbered installs and profiles
+  hmp <harness> [number | name]     Run one of them; the first by default
+  hmp <harness> work -- <args>      Pass the rest to the harness
+
+<harness> is a harness id or its binary name, such as claude."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -98,6 +104,9 @@ enum Cmd {
 
     #[command(about = "Browse detected installs")]
     Tui,
+
+    #[command(external_subcommand)]
+    Run(Vec<String>),
 }
 
 fn harness_ids() -> PossibleValuesParser {
@@ -131,6 +140,7 @@ fn main() -> Result<ExitCode> {
         }
         Cmd::Env { harness, profile } => run_env(&harness, &profile)?,
         Cmd::Tui => tui::run(scan)?,
+        Cmd::Run(args) => return run_harness(&args, &runtime),
     }
 
     Ok(ExitCode::SUCCESS)
@@ -239,6 +249,145 @@ fn support_label(support: Support) -> &'static str {
         Support::Native => "native",
         Support::Emulated => "emulated",
         Support::Unsupported => "no",
+    }
+}
+
+enum Entry<'a> {
+    Install(&'a Detected),
+    Profile {
+        name: String,
+        state_dir: Option<PathBuf>,
+    },
+}
+
+impl Entry<'_> {
+    fn name(&self) -> String {
+        match self {
+            Entry::Install(d) => match &d.install.scope {
+                Scope::Global => "default".to_owned(),
+                Scope::Portable(prefix) => prefix
+                    .file_name()
+                    .map_or("portable".into(), |n| n.to_string_lossy().into()),
+            },
+            Entry::Profile { name, .. } => name.clone(),
+        }
+    }
+
+    fn state_dir(&self) -> Option<&Path> {
+        match self {
+            Entry::Install(d) => d.state_dir.as_deref(),
+            Entry::Profile { state_dir, .. } => state_dir.as_deref(),
+        }
+    }
+}
+
+fn entries(detected: &[Detected]) -> Result<Vec<Entry<'_>>> {
+    let mut seen = HashSet::new();
+    let mut entries: Vec<Entry> = detected
+        .iter()
+        .filter(|d| seen.insert(d.state_dir.clone().unwrap_or_else(|| d.install.bin.clone())))
+        .map(Entry::Install)
+        .collect();
+
+    if !detected.is_empty() {
+        entries.extend(
+            hmp::load_profiles()?
+                .into_iter()
+                .map(|(name, profile)| Entry::Profile {
+                    name,
+                    state_dir: profile.state_dir,
+                }),
+        );
+    }
+
+    Ok(entries)
+}
+
+fn run_harness(args: &[String], runtime: &tokio::runtime::Runtime) -> Result<ExitCode> {
+    let (name, rest) = args.split_first().context("missing harness name")?;
+
+    let harness = hmp::HARNESSES
+        .iter()
+        .copied()
+        .find(|h| h.id() == name || h.bin_names().contains(&name.as_str()))
+        .with_context(|| format!("unknown command or harness: {name}"))?;
+
+    let detected = runtime.block_on(hmp::scan(&[harness]));
+    let entries = entries(&detected)?;
+
+    let split = rest
+        .iter()
+        .position(|arg| arg.starts_with('-'))
+        .unwrap_or(rest.len());
+    let (selectors, passthrough) = rest.split_at(split);
+    let passthrough = passthrough
+        .strip_prefix(&["--".to_owned()])
+        .unwrap_or(passthrough);
+
+    let entry = match selectors {
+        [] => entries.first(),
+        [list] if list == "list" => {
+            print_entries(harness, &entries);
+
+            return Ok(ExitCode::SUCCESS);
+        }
+        [selector] => match selector.parse::<usize>() {
+            Ok(number) => number.checked_sub(1).and_then(|index| entries.get(index)),
+            Err(_) => entries.iter().find(|e| e.name() == *selector),
+        },
+        _ => bail!("expected `list`, a number or a name from `hmp {name} list`"),
+    };
+
+    let entry =
+        entry.with_context(|| format!("no such {} entry; see `hmp {name} list`", harness.id()))?;
+
+    let install = match entry {
+        Entry::Install(d) => d.install.clone(),
+        Entry::Profile { name, .. } => {
+            let base = detected
+                .iter()
+                .find(|d| d.install.scope == Scope::Global)
+                .or(detected.first())
+                .context("no install to run the profile with")?;
+
+            let profile = load_profile(harness, Some(name))?.context("profile disappeared")?;
+
+            base.install.with_profile(harness, &profile)?
+        }
+    };
+
+    let status = Command::new(&install.bin)
+        .args(passthrough)
+        .envs(install.env.iter().map(|(key, value)| (key, value)))
+        .status()
+        .with_context(|| format!("failed to start {}", install.bin.display()))?;
+
+    Ok(exit_code(status))
+}
+
+fn print_entries(harness: &dyn Harness, entries: &[Entry]) {
+    if entries.is_empty() {
+        println!("No {} installs found.", harness.id());
+        return;
+    }
+
+    for (number, entry) in entries.iter().enumerate() {
+        let version = match entry {
+            Entry::Install(d) => version_label(d).to_owned(),
+            Entry::Profile { .. } => "profile".to_owned(),
+        };
+
+        let state = entry
+            .state_dir()
+            .map_or("-".to_owned(), |dir| dir.display().to_string());
+
+        println!(
+            "{:>3}  {:<12} {:<10} {}",
+            number + 1,
+            entry.name(),
+            version,
+            state
+        );
     }
 }
 

@@ -256,3 +256,121 @@ fn harnesses_lists_install_and_portable_support() {
     assert_eq!(stdout.lines().count(), 2);
     assert_eq!(row[..4], ["opencode", "npm", "emulated", "emulated"]);
 }
+
+#[cfg(windows)]
+fn fake_qwen(dir: &Path) {
+    fs::write(
+        dir.join("qwen.cmd"),
+        "@echo off\r\necho home=%QWEN_HOME% args=%*\r\n",
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+fn fake_qwen(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = dir.join("qwen");
+    fs::write(&path, "#!/bin/sh\necho \"home=$QWEN_HOME args=$*\"\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn launcher(bins: &Path, config: &Path) -> Command {
+    let mut command = hmp_with_path(bins);
+    command.env("HMP_CONFIG_DIR", config);
+
+    command
+}
+
+#[test]
+fn harness_list_numbers_installs_and_profiles_together() {
+    let bins = tempdir().unwrap();
+    let config = tempdir().unwrap();
+    fake_qwen(bins.path());
+    fs::write(config.path().join("profiles.toml"), "[work]\n\n[home]\n").unwrap();
+
+    let output = launcher(bins.path(), config.path())
+        .args(["qwen", "list"])
+        .output()
+        .unwrap();
+    let stdout = text(&output.stdout);
+
+    assert!(output.status.success());
+    let names: Vec<_> = stdout
+        .lines()
+        .map(|line| line.split_whitespace().take(2).collect::<Vec<_>>())
+        .collect();
+
+    assert_eq!(
+        names,
+        [["1", "default"], ["2", "home"], ["3", "work"]],
+        "unexpected output: {stdout}"
+    );
+}
+
+#[test]
+fn harness_runs_with_profile_alias_and_passes_arguments() {
+    let bins = tempdir().unwrap();
+    let config = tempdir().unwrap();
+    let state = config.path().join("work-state");
+    fake_qwen(bins.path());
+    fs::write(
+        config.path().join("profiles.toml"),
+        format!("[work]\nstate_dir = '{}'\n", state.display()),
+    )
+    .unwrap();
+
+    let output = launcher(bins.path(), config.path())
+        .args(["qwen", "work", "--", "hello"])
+        .output()
+        .unwrap();
+    let stdout = text(&output.stdout);
+
+    assert!(output.status.success());
+    assert!(
+        stdout.contains(&format!(
+            "home={}",
+            dunce::canonicalize(&state).unwrap().display()
+        )),
+        "{stdout}"
+    );
+    assert!(stdout.ends_with("args=hello"));
+}
+
+#[test]
+fn harness_rejects_unknown_entry() {
+    let bins = tempdir().unwrap();
+    let config = tempdir().unwrap();
+    fake_qwen(bins.path());
+
+    let output = launcher(bins.path(), config.path())
+        .args(["qwen", "7"])
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(text(&output.stderr).contains("no such qwen entry"));
+}
+
+#[test]
+fn harness_runs_profile_by_its_list_number() {
+    let bins = tempdir().unwrap();
+    let config = tempdir().unwrap();
+    let state = config.path().join("home-state");
+    fake_qwen(bins.path());
+    fs::write(
+        config.path().join("profiles.toml"),
+        format!("[home]\nstate_dir = '{}'\n", state.display()),
+    )
+    .unwrap();
+
+    let output = launcher(bins.path(), config.path())
+        .args(["qwen", "2"])
+        .output()
+        .unwrap();
+
+    assert!(text(&output.stdout).contains(&format!(
+        "home={}",
+        dunce::canonicalize(&state).unwrap().display()
+    )));
+}
