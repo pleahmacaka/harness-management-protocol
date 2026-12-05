@@ -26,6 +26,8 @@
 //!     Ok(())
 //! }
 //! ```
+//!
+//! [`Harness::usage`] reports rate limit windows and cost where the harness exposes them.
 
 #![warn(missing_docs)]
 
@@ -37,6 +39,7 @@ mod opencode;
 mod pi;
 mod profile;
 mod scan;
+mod usage;
 
 use std::cmp::Reverse;
 use std::env;
@@ -53,6 +56,7 @@ pub use opencode::OpenCode;
 pub use pi::Pi;
 pub use profile::{Profile, ProfileKey, Secret, Support, Vars, load_profile, load_profiles};
 pub use scan::scan;
+pub use usage::{Cost, Currency, TokenCount, Usage, UsageWindow, WindowKind};
 
 /// Every supported harness: the dedicated modules first, then the catalog entries.
 pub static HARNESSES: LazyLock<Vec<&'static dyn Harness>> = LazyLock::new(|| {
@@ -105,6 +109,11 @@ pub trait Harness: Send + Sync {
     /// Command that runs the install as an ACP agent over stdio, or `None` without ACP support.
     fn acp_command(&self, detected: &Detected) -> Option<Command> {
         native_command(detected)
+    }
+
+    /// Current rate limit windows and cost, or `None` when the harness does not expose them.
+    fn usage(&self, _install: &Install) -> Option<Usage> {
+        None
     }
 }
 

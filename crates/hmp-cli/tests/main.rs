@@ -193,3 +193,38 @@ fn env_prints_translated_vars_and_masks_api_key() {
     assert!(stderr.contains("codex does not support model"));
     assert!(state.is_dir());
 }
+
+#[test]
+fn usage_prints_cost_for_opencode() {
+    let bins = tempdir().unwrap();
+    let json = r#"{"range":{"from":1700000000000},"tokens":{"input":10,"output":5,"reasoning":1,"cache":{"read":0,"write":0}},"cost":2.25}"#;
+    fake_echo(bins.path(), "opencode", json);
+
+    let output = hmp_with_path(bins.path())
+        .args(["usage", "opencode"])
+        .output()
+        .unwrap();
+    let stdout = text(&output.stdout);
+
+    assert!(output.status.success());
+    assert!(stdout.contains("$2.25"), "unexpected output: {stdout}");
+    assert!(stdout.contains("16 tokens"));
+}
+
+#[cfg(windows)]
+fn fake_echo(dir: &Path, name: &str, line: &str) {
+    fs::write(
+        dir.join(format!("{name}.cmd")),
+        format!("@echo off\r\necho {line}\r\n"),
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+fn fake_echo(dir: &Path, name: &str, line: &str) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = dir.join(name);
+    fs::write(&path, format!("#!/bin/sh\necho '{line}'\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+}

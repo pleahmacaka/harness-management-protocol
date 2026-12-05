@@ -1,11 +1,14 @@
 mod tui;
 
+use std::collections::HashSet;
 use std::process::{ExitCode, ExitStatus};
 
 use anyhow::{Context, Result};
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use hmp::{AcpSupport, Detected, Harness, Profile, Source};
+use hmp::{AcpSupport, Detected, Harness, Profile, Source, Usage, WindowKind};
+
+const STALE_AFTER_SECS: i64 = 3600;
 
 #[derive(Parser)]
 #[command(
@@ -27,6 +30,15 @@ enum Cmd {
     Acp {
         #[arg(value_parser = harness_ids())]
         harness: String,
+
+        #[arg(long, help = "Profile from profiles.toml to apply")]
+        profile: Option<String>,
+    },
+
+    #[command(about = "Show usage limits and cost")]
+    Usage {
+        #[arg(value_parser = harness_ids())]
+        harness: Option<String>,
 
         #[arg(long, help = "Profile from profiles.toml to apply")]
         profile: Option<String>,
@@ -59,6 +71,9 @@ fn main() -> Result<ExitCode> {
     match cli.command {
         Cmd::Detect => print_table(&scan()),
         Cmd::Acp { harness, profile } => return run_acp(&harness, profile.as_deref(), &scan()),
+        Cmd::Usage { harness, profile } => {
+            run_usage(harness.as_deref(), profile.as_deref(), &scan())?
+        }
         Cmd::Env { harness, profile } => run_env(&harness, &profile)?,
         Cmd::Tui => tui::run(scan)?,
     }
@@ -155,6 +170,79 @@ fn run_acp(id: &str, profile: Option<&str>, detected: &[Detected]) -> Result<Exi
         .with_context(|| format!("failed to start {id}"))?;
 
     Ok(exit_code(status))
+}
+
+fn run_usage(id: Option<&str>, profile: Option<&str>, detected: &[Detected]) -> Result<()> {
+    let mut seen = HashSet::new();
+
+    for d in detected
+        .iter()
+        .filter(|d| id.is_none_or(|id| d.install.harness == id))
+    {
+        let harness = lookup(d.install.harness)?;
+        let d = apply(harness, d, load_profile(harness, profile)?.as_ref())?;
+
+        if !seen.insert((d.install.harness, d.state_dir.clone())) {
+            continue;
+        }
+
+        match harness.usage(&d.install) {
+            Some(usage) => print_usage(d.install.harness, &usage),
+            None if id.is_some() => println!("{:<12} usage unavailable", d.install.harness),
+            None => {}
+        }
+    }
+
+    Ok(())
+}
+
+fn print_usage(id: &str, usage: &Usage) {
+    if jiff::Timestamp::now().as_second() - usage.fetched_at > STALE_AFTER_SECS {
+        println!("{id:<12} {:<16} {}", "as of", local_time(usage.fetched_at));
+    }
+
+    for w in &usage.windows {
+        let resets = w
+            .resets_at
+            .map(|at| format!("  resets {}", local_time(at)))
+            .unwrap_or_default();
+
+        println!(
+            "{id:<12} {:<16} {:>5.1}%{resets}",
+            window_label(&w.kind),
+            w.used_percent
+        );
+    }
+
+    if let Some(cost) = &usage.cost {
+        let tokens = cost.tokens.input + cost.tokens.output + cost.tokens.reasoning;
+
+        println!(
+            "{id:<12} {:<16} ${:.2}  {tokens} tokens since {}",
+            "cost",
+            cost.amount,
+            local_time(cost.since)
+        );
+    }
+}
+
+fn window_label(kind: &WindowKind) -> String {
+    match kind {
+        WindowKind::Session => "session".to_owned(),
+        WindowKind::Weekly => "weekly".to_owned(),
+        WindowKind::WeeklyModel(model) => format!("weekly {model}"),
+        WindowKind::Other { label, .. } => label.clone(),
+    }
+}
+
+fn local_time(unix: i64) -> String {
+    jiff::Timestamp::from_second(unix)
+        .map(|t| {
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| unix.to_string())
 }
 
 fn run_env(id: &str, profile: &str) -> Result<()> {

@@ -9,3 +9,4 @@ mod opencode;
 mod pi;
 mod profile;
 mod scan;
+mod usage;

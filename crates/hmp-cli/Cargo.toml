@@ -11,6 +11,7 @@ categories = ["development-tools", "command-line-utilities"]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 hmp = { version = "0.1.0", path = "../hmp", package = "harness-management-protocol" }
+jiff = "1.1.0"
 ratatui = "0.30.2"
 tokio = { version = "1.54.1", features = ["rt"] }
 
