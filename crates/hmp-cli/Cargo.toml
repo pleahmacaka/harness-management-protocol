@@ -19,4 +19,5 @@ name = "hmp"
 path = "src/main.rs"
 
 [dev-dependencies]
+dunce = "1.0.5"
 tempfile = "3.27.0"

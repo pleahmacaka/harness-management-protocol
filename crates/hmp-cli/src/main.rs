@@ -5,7 +5,7 @@ use std::process::{ExitCode, ExitStatus};
 use anyhow::{Context, Result};
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use hmp::{AcpSupport, Detected, Harness, Source};
+use hmp::{AcpSupport, Detected, Harness, Profile, Source};
 
 #[derive(Parser)]
 #[command(
@@ -27,6 +27,18 @@ enum Cmd {
     Acp {
         #[arg(value_parser = harness_ids())]
         harness: String,
+
+        #[arg(long, help = "Profile from profiles.toml to apply")]
+        profile: Option<String>,
+    },
+
+    #[command(about = "Show the environment a profile produces for a harness")]
+    Env {
+        #[arg(value_parser = harness_ids())]
+        harness: String,
+
+        #[arg(long, help = "Profile from profiles.toml to apply")]
+        profile: String,
     },
 
     #[command(about = "Browse detected installs")]
@@ -46,7 +58,8 @@ fn main() -> Result<ExitCode> {
 
     match cli.command {
         Cmd::Detect => print_table(&scan()),
-        Cmd::Acp { harness } => return run_acp(&harness, &scan()),
+        Cmd::Acp { harness, profile } => return run_acp(&harness, profile.as_deref(), &scan()),
+        Cmd::Env { harness, profile } => run_env(&harness, &profile)?,
         Cmd::Tui => tui::run(scan)?,
     }
 
@@ -55,6 +68,38 @@ fn main() -> Result<ExitCode> {
 
 fn lookup(id: &str) -> Result<&'static dyn Harness> {
     hmp::harness(id).context("unknown harness")
+}
+
+fn load_profile(harness: &dyn Harness, name: Option<&str>) -> Result<Option<Profile>> {
+    let Some(name) = name else {
+        return Ok(None);
+    };
+
+    let profile = hmp::load_profile(name)?;
+
+    for key in profile.unsupported(harness) {
+        eprintln!(
+            "warning: {} does not support {}; ignored",
+            harness.id(),
+            key.name()
+        );
+    }
+
+    Ok(Some(profile))
+}
+
+fn apply(
+    harness: &dyn Harness,
+    detected: &Detected,
+    profile: Option<&Profile>,
+) -> Result<Detected> {
+    let Some(profile) = profile else {
+        return Ok(detected.clone());
+    };
+
+    let install = detected.install.with_profile(harness, profile)?;
+
+    Ok(harness.probe(install, detected.source))
 }
 
 fn print_table(detected: &[Detected]) {
@@ -90,12 +135,18 @@ fn exit_code(status: ExitStatus) -> ExitCode {
     ExitCode::from(code)
 }
 
-fn run_acp(id: &str, detected: &[Detected]) -> Result<ExitCode> {
+fn run_acp(id: &str, profile: Option<&str>, detected: &[Detected]) -> Result<ExitCode> {
     let harness = lookup(id)?;
+    let profile = load_profile(harness, profile)?;
 
-    let mut command = detected
+    let candidates = detected
         .iter()
         .filter(|d| d.install.harness == id)
+        .map(|d| apply(harness, d, profile.as_ref()))
+        .collect::<Result<Vec<_>>>()?;
+
+    let mut command = candidates
+        .iter()
         .find_map(|d| harness.acp_command(d))
         .with_context(|| format!("no {id} install with ACP support found"))?;
 
@@ -104,6 +155,24 @@ fn run_acp(id: &str, detected: &[Detected]) -> Result<ExitCode> {
         .with_context(|| format!("failed to start {id}"))?;
 
     Ok(exit_code(status))
+}
+
+fn run_env(id: &str, profile: &str) -> Result<()> {
+    let harness = lookup(id)?;
+    let profile = load_profile(harness, Some(profile))?.context("profile missing")?;
+    let secret = profile.api_key.as_ref().map(|key| key.expose().to_owned());
+
+    for (key, value) in harness.env(&profile)? {
+        let shown = if Some(&value) == secret.as_ref() {
+            "***"
+        } else {
+            &value
+        };
+
+        println!("{key}={shown}");
+    }
+
+    Ok(())
 }
 
 fn version_label(d: &Detected) -> &str {

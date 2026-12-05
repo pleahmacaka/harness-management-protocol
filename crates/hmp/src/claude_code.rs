@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{Detected, Harness, Install, Source, adapter_command, env_or_home, find_adapter};
+use crate::{Detected, Harness, Install, Source, Vars, adapter_command, env_or_home, find_adapter};
 
 /// Claude Code, by Anthropic.
 pub struct ClaudeCode;
@@ -13,6 +13,17 @@ impl Harness for ClaudeCode {
 
     fn bin_names(&self) -> &'static [&'static str] {
         &["claude"]
+    }
+
+    fn vars(&self) -> Vars {
+        Vars {
+            state_dir: Some("CLAUDE_CONFIG_DIR"),
+            api_key: Some("ANTHROPIC_API_KEY"),
+            base_url: Some("ANTHROPIC_BASE_URL"),
+            model: Some("ANTHROPIC_MODEL"),
+            https_proxy: Some("HTTPS_PROXY"),
+            ..Vars::NONE
+        }
     }
 
     fn probe(&self, install: Install, source: Source) -> Detected {

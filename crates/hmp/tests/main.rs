@@ -7,4 +7,5 @@ mod goose;
 mod harnesses;
 mod opencode;
 mod pi;
+mod profile;
 mod scan;

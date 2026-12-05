@@ -51,6 +51,16 @@ fn state_dir_follows_home_layout() {
 }
 
 #[test]
+fn omp_state_dir_honors_agent_dir_variable() {
+    let state = tempdir().unwrap();
+
+    let found = temp_env::with_var("PI_CODING_AGENT_DIR", Some(state.path()), || probe("omp"));
+
+    assert_eq!(found.state_dir.as_deref(), Some(state.path()));
+    assert_eq!(found.logged_in, None);
+}
+
+#[test]
 fn native_command_runs_bin_with_args() {
     let bins = tempdir().unwrap();
     let gemini = fake_bin(bins.path(), "gemini", Fake::Cli { version: "0.72.0" });

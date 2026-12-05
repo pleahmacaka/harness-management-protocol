@@ -1,6 +1,18 @@
+use std::io;
 use std::path::PathBuf;
 
-use crate::{Detected, Harness, Install, Source, common_bin_dirs, env_or_home, has_any, native};
+use crate::profile::{path_string, real_dir};
+use crate::{
+    Detected, Harness, Install, Profile, ProfileKey, Source, Support, Vars, common_bin_dirs,
+    env_or_home, has_any, native,
+};
+
+const XDG_DIRS: [(&str, &str); 4] = [
+    ("XDG_DATA_HOME", "data"),
+    ("XDG_CONFIG_HOME", "config"),
+    ("XDG_STATE_HOME", "state"),
+    ("XDG_CACHE_HOME", "cache"),
+];
 
 /// OpenCode.
 pub struct OpenCode;
@@ -22,6 +34,34 @@ impl Harness for OpenCode {
         }
 
         paths
+    }
+
+    fn vars(&self) -> Vars {
+        Vars {
+            config_file: Some("OPENCODE_CONFIG"),
+            ..Vars::NONE
+        }
+    }
+
+    fn supports(&self, key: ProfileKey) -> Support {
+        match key {
+            ProfileKey::StateDir => Support::Emulated,
+            _ => self.vars().support(key),
+        }
+    }
+
+    fn env(&self, profile: &Profile) -> io::Result<Vec<(String, String)>> {
+        let mut vars = Vec::new();
+
+        if let Some(dir) = &profile.state_dir {
+            for (var, sub) in XDG_DIRS {
+                vars.push((var.to_owned(), path_string(&real_dir(&dir.join(sub))?)));
+            }
+        }
+
+        vars.extend(self.vars().translate(profile)?);
+
+        Ok(vars)
     }
 
     fn probe(&self, install: Install, source: Source) -> Detected {

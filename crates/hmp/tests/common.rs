@@ -97,3 +97,7 @@ pub fn env_value(line: &str, var: &str) -> PathBuf {
 
     PathBuf::from(value)
 }
+
+pub fn long(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap()
+}

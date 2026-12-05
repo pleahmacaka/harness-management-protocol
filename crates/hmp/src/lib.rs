@@ -1,4 +1,4 @@
-//! Detect and launch coding agent harnesses.
+//! Detect, profile and launch coding agent harnesses.
 //!
 //! A harness is a coding agent CLI such as Claude Code, Codex or Gemini CLI. Every supported
 //! harness implements [`Harness`], and [`HARNESSES`] lists them all.
@@ -6,7 +6,8 @@
 //! The usual flow:
 //!
 //! 1. [`scan`] finds installs on `PATH` and in known directories.
-//! 2. [`Harness::acp_command`] builds the command that runs the harness as an ACP agent.
+//! 2. [`Install::with_profile`] applies a [`Profile`] from `profiles.toml`.
+//! 3. [`Harness::acp_command`] builds the command that runs the harness as an ACP agent.
 //!
 //! ```no_run
 //! use hmp::{HARNESSES, scan};
@@ -34,11 +35,13 @@ mod codex;
 mod goose;
 mod opencode;
 mod pi;
+mod profile;
 mod scan;
 
 use std::cmp::Reverse;
 use std::env;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
@@ -48,6 +51,7 @@ pub use codex::Codex;
 pub use goose::Goose;
 pub use opencode::OpenCode;
 pub use pi::Pi;
+pub use profile::{Profile, ProfileKey, Secret, Support, Vars, load_profile, load_profiles};
 pub use scan::scan;
 
 /// Every supported harness: the dedicated modules first, then the catalog entries.
@@ -76,6 +80,23 @@ pub trait Harness: Send + Sync {
     /// Directories searched besides `PATH`, each with a label shown as [`Source::Known`].
     fn known_paths(&self) -> Vec<(&'static str, PathBuf)> {
         common_bin_dirs()
+    }
+
+    /// Environment variables this harness reads for each [`ProfileKey`].
+    fn vars(&self) -> Vars {
+        Vars::NONE
+    }
+
+    /// Whether a profile key takes effect for this harness.
+    fn supports(&self, key: ProfileKey) -> Support {
+        self.vars().support(key)
+    }
+
+    /// Environment variables that apply `profile` to this harness.
+    ///
+    /// Creates the profile's state directory when it is set.
+    fn env(&self, profile: &Profile) -> io::Result<Vec<(String, String)>> {
+        self.vars().translate(profile)
     }
 
     /// Reads the state directory, login state and ACP support of one install.
@@ -121,6 +142,18 @@ impl Install {
             .map(|(_, value)| PathBuf::from(value));
 
         own.or_else(|| env_path(name))
+    }
+
+    /// A copy of this install with the environment of `profile` applied over its own.
+    pub fn with_profile(&self, harness: &dyn Harness, profile: &Profile) -> io::Result<Install> {
+        let mut install = self.clone();
+
+        for (key, value) in harness.env(profile)? {
+            install.env.retain(|(existing, _)| *existing != key);
+            install.env.push((key, value));
+        }
+
+        Ok(install)
     }
 }
 
@@ -170,6 +203,11 @@ impl Detected {
     pub fn supports_acp(&self) -> bool {
         !matches!(self.acp, AcpSupport::None)
     }
+}
+
+/// Directory holding `profiles.toml`: `HMP_CONFIG_DIR`, or `hmp` in the platform config directory.
+pub fn config_dir() -> Option<PathBuf> {
+    env_path("HMP_CONFIG_DIR").or_else(|| dirs::config_dir().map(|dir| dir.join("hmp")))
 }
 
 fn common_bin_dirs() -> Vec<(&'static str, PathBuf)> {

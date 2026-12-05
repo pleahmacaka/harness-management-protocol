@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use crate::{
-    AcpSupport, Detected, Harness, Install, Source, adapter, find_adapter, home_join, native,
-    native_command,
+    AcpSupport, Detected, Harness, Install, Source, Vars, adapter, env_or_home, find_adapter,
+    home_join, native, native_command,
 };
 
 pub(crate) enum Acp {
@@ -22,16 +22,20 @@ pub(crate) struct Spec {
     id: &'static str,
     bins: &'static [&'static str],
     acp: Acp,
+    vars: Vars,
     state_home: &'static [&'static str],
 }
 
 impl Spec {
-    fn state_dir(&self) -> Option<PathBuf> {
+    fn state_dir(&self, install: &Install) -> Option<PathBuf> {
         if self.state_home.is_empty() {
             return None;
         }
 
-        home_join(self.state_home)
+        match self.vars.state_dir {
+            Some(var) => env_or_home(install, var, self.state_home),
+            None => home_join(self.state_home),
+        }
     }
 }
 
@@ -44,6 +48,10 @@ impl Harness for Spec {
         self.bins
     }
 
+    fn vars(&self) -> Vars {
+        self.vars
+    }
+
     fn probe(&self, install: Install, source: Source) -> Detected {
         let acp = match self.acp {
             Acp::Native { args, .. } => native(args),
@@ -52,7 +60,7 @@ impl Harness for Spec {
         };
 
         Detected {
-            state_dir: self.state_dir(),
+            state_dir: self.state_dir(&install),
             install,
             source,
             logged_in: None,
@@ -80,6 +88,7 @@ const fn native_cli(
         id,
         bins,
         acp: Acp::Native { args, env: &[] },
+        vars: Vars::NONE,
         state_home: &[],
     }
 }
@@ -89,8 +98,21 @@ const fn with_state(spec: Spec, state_home: &'static [&'static str]) -> Spec {
 }
 
 pub(crate) static SPECS: &[Spec] = &[
-    with_state(native_cli("omp", &["omp"], &["acp"]), &[".omp", "agent"]),
-    with_state(native_cli("gemini", &["gemini"], &["--acp"]), &[".gemini"]),
+    Spec {
+        vars: Vars {
+            state_dir: Some("PI_CODING_AGENT_DIR"),
+            ..Vars::NONE
+        },
+        ..with_state(native_cli("omp", &["omp"], &["acp"]), &[".omp", "agent"])
+    },
+    Spec {
+        vars: Vars {
+            api_key: Some("GEMINI_API_KEY"),
+            model: Some("GEMINI_MODEL"),
+            ..Vars::NONE
+        },
+        ..with_state(native_cli("gemini", &["gemini"], &["--acp"]), &[".gemini"])
+    },
     with_state(
         native_cli("copilot", &["copilot"], &["--acp"]),
         &[".copilot"],
@@ -103,7 +125,16 @@ pub(crate) static SPECS: &[Spec] = &[
         native_cli("antigravity", &["agy"], &["acp"]),
         &[".gemini", "antigravity-cli"],
     ),
-    with_state(native_cli("qwen", &["qwen"], &["--acp"]), &[".qwen"]),
+    Spec {
+        vars: Vars {
+            state_dir: Some("QWEN_HOME"),
+            api_key: Some("OPENAI_API_KEY"),
+            base_url: Some("OPENAI_BASE_URL"),
+            model: Some("OPENAI_MODEL"),
+            ..Vars::NONE
+        },
+        ..with_state(native_cli("qwen", &["qwen"], &["--acp"]), &[".qwen"])
+    },
     with_state(native_cli("kimi", &["kimi"], &["acp"]), &[".kimi"]),
     with_state(
         native_cli(

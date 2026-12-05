@@ -163,3 +163,33 @@ fn acp_points_adapter_at_detected_harness() {
     assert!(output.status.success());
     assert_same_file(Path::new(value), &codex);
 }
+
+#[test]
+fn env_prints_translated_vars_and_masks_api_key() {
+    let config = tempdir().unwrap();
+    let state = config.path().join("state");
+    let profiles = format!(
+        "[work]\nstate_dir = '{}'\napi_key = \"sk-secret\"\nmodel = \"gpt\"\n",
+        state.display()
+    );
+    fs::write(config.path().join("profiles.toml"), profiles).unwrap();
+
+    let output = Command::new(HMP)
+        .env("HMP_CONFIG_DIR", config.path())
+        .args(["env", "codex", "--profile", "work"])
+        .output()
+        .unwrap();
+
+    let stdout = text(&output.stdout);
+    let stderr = text(&output.stderr);
+
+    assert!(output.status.success());
+    assert!(stdout.contains(&format!(
+        "CODEX_HOME={}",
+        dunce::canonicalize(&state).unwrap().display()
+    )));
+    assert!(stdout.contains("CODEX_API_KEY=***"));
+    assert!(!stdout.contains("sk-secret"));
+    assert!(stderr.contains("codex does not support model"));
+    assert!(state.is_dir());
+}
