@@ -242,3 +242,17 @@ fn fake_echo(dir: &Path, name: &str, line: &str) {
     fs::write(&path, format!("#!/bin/sh\necho '{line}'\n")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
 }
+
+#[test]
+fn harnesses_lists_install_and_portable_support() {
+    let output = Command::new(HMP)
+        .args(["harnesses", "opencode"])
+        .output()
+        .unwrap();
+    let stdout = text(&output.stdout);
+    let row: Vec<_> = stdout.lines().nth(1).unwrap().split_whitespace().collect();
+
+    assert!(output.status.success());
+    assert_eq!(stdout.lines().count(), 2);
+    assert_eq!(row[..4], ["opencode", "npm", "emulated", "emulated"]);
+}

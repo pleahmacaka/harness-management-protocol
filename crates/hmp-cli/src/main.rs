@@ -7,7 +7,10 @@ use std::process::{ExitCode, ExitStatus};
 use anyhow::{Context, Result};
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use hmp::{AcpSupport, Detected, Harness, Profile, Scope, Source, Support, Usage, WindowKind};
+use hmp::{
+    AcpSupport, Detected, Harness, Package, Profile, ProfileKey, Scope, Source, Support, Usage,
+    WindowKind,
+};
 
 const STALE_AFTER_SECS: i64 = 3600;
 
@@ -34,6 +37,12 @@ enum Cmd {
 
         #[arg(long, help = "Profile from profiles.toml to apply")]
         profile: Option<String>,
+    },
+
+    #[command(about = "List supported harnesses with their install and profile support")]
+    Harnesses {
+        #[arg(value_parser = harness_ids())]
+        harness: Option<String>,
     },
 
     #[command(about = "Install a harness globally or into a portable prefix")]
@@ -105,6 +114,7 @@ fn main() -> Result<ExitCode> {
     match cli.command {
         Cmd::Detect => print_table(&scan()),
         Cmd::Acp { harness, profile } => return run_acp(&harness, profile.as_deref(), &scan()),
+        Cmd::Harnesses { harness } => print_harnesses(harness.as_deref()),
         Cmd::Install {
             harness,
             version,
@@ -183,6 +193,52 @@ fn print_table(detected: &[Detected]) {
             acp_label(&d.acp),
             d.install.bin.display(),
         );
+    }
+}
+
+fn print_harnesses(id: Option<&str>) {
+    print!("{:<12} {:<9} {:<9}", "HARNESS", "PACKAGE", "PORTABLE");
+
+    for key in ProfileKey::ALL {
+        print!(" {:<11}", key.name().to_uppercase());
+    }
+
+    println!();
+
+    for harness in hmp::HARNESSES
+        .iter()
+        .filter(|h| id.is_none_or(|id| h.id() == id))
+    {
+        print!(
+            "{:<12} {:<9} {:<9}",
+            harness.id(),
+            package_label(harness.package()),
+            support_label(harness.portable())
+        );
+
+        for key in ProfileKey::ALL {
+            print!(" {:<11}", support_label(harness.supports(key)));
+        }
+
+        println!();
+    }
+}
+
+fn package_label(package: Package) -> &'static str {
+    match package {
+        Package::Npm(_) => "npm",
+        Package::Uv(_) => "uv",
+        Package::Registry(_) => "registry",
+        Package::Manifest { .. } => "manifest",
+        Package::None => "none",
+    }
+}
+
+fn support_label(support: Support) -> &'static str {
+    match support {
+        Support::Native => "native",
+        Support::Emulated => "emulated",
+        Support::Unsupported => "no",
     }
 }
 
