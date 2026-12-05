@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use crate::{
-    AcpSupport, Detected, Harness, Install, Source, Vars, adapter, env_or_home, find_adapter,
-    home_join, native, native_command,
+    AcpSupport, Detected, Harness, Install, Package, Source, Vars, adapter, env_or_home,
+    find_adapter, home_join, native, native_command,
 };
 
 pub(crate) enum Acp {
@@ -22,6 +22,7 @@ pub(crate) struct Spec {
     id: &'static str,
     bins: &'static [&'static str],
     acp: Acp,
+    package: Package,
     vars: Vars,
     state_home: &'static [&'static str],
 }
@@ -46,6 +47,10 @@ impl Harness for Spec {
 
     fn bin_names(&self) -> &'static [&'static str] {
         self.bins
+    }
+
+    fn package(&self) -> Package {
+        self.package
     }
 
     fn vars(&self) -> Vars {
@@ -88,8 +93,23 @@ const fn native_cli(
         id,
         bins,
         acp: Acp::Native { args, env: &[] },
+        package: Package::None,
         vars: Vars::NONE,
         state_home: &[],
+    }
+}
+
+const fn npm(spec: Spec, package: &'static str) -> Spec {
+    Spec {
+        package: Package::Npm(package),
+        ..spec
+    }
+}
+
+const fn uv(spec: Spec, package: &'static str) -> Spec {
+    Spec {
+        package: Package::Uv(package),
+        ..spec
     }
 }
 
@@ -103,7 +123,10 @@ pub(crate) static SPECS: &[Spec] = &[
             state_dir: Some("PI_CODING_AGENT_DIR"),
             ..Vars::NONE
         },
-        ..with_state(native_cli("omp", &["omp"], &["acp"]), &[".omp", "agent"])
+        ..npm(
+            with_state(native_cli("omp", &["omp"], &["acp"]), &[".omp", "agent"]),
+            "@oh-my-pi/pi-coding-agent",
+        )
     },
     Spec {
         vars: Vars {
@@ -111,11 +134,17 @@ pub(crate) static SPECS: &[Spec] = &[
             model: Some("GEMINI_MODEL"),
             ..Vars::NONE
         },
-        ..with_state(native_cli("gemini", &["gemini"], &["--acp"]), &[".gemini"])
+        ..npm(
+            with_state(native_cli("gemini", &["gemini"], &["--acp"]), &[".gemini"]),
+            "@google/gemini-cli",
+        )
     },
-    with_state(
-        native_cli("copilot", &["copilot"], &["--acp"]),
-        &[".copilot"],
+    npm(
+        with_state(
+            native_cli("copilot", &["copilot"], &["--acp"]),
+            &[".copilot"],
+        ),
+        "@github/copilot",
     ),
     with_state(
         native_cli("cursor", &["cursor-agent"], &["acp"]),
@@ -133,43 +162,73 @@ pub(crate) static SPECS: &[Spec] = &[
             model: Some("OPENAI_MODEL"),
             ..Vars::NONE
         },
-        ..with_state(native_cli("qwen", &["qwen"], &["--acp"]), &[".qwen"])
+        ..npm(
+            with_state(native_cli("qwen", &["qwen"], &["--acp"]), &[".qwen"]),
+            "@qwen-code/qwen-code",
+        )
     },
-    with_state(native_cli("kimi", &["kimi"], &["acp"]), &[".kimi"]),
-    with_state(
-        native_cli(
-            "droid",
-            &["droid"],
-            &["exec", "--output-format", "acp-daemon"],
+    npm(
+        with_state(native_cli("kimi", &["kimi"], &["acp"]), &[".kimi"]),
+        "@moonshot-ai/kimi-code",
+    ),
+    npm(
+        with_state(
+            native_cli(
+                "droid",
+                &["droid"],
+                &["exec", "--output-format", "acp-daemon"],
+            ),
+            &[".factory"],
         ),
-        &[".factory"],
+        "droid",
     ),
-    with_state(native_cli("auggie", &["auggie"], &["--acp"]), &[".augment"]),
-    with_state(native_cli("cline", &["cline"], &["--acp"]), &[".cline"]),
-    with_state(
-        native_cli("codebuddy", &["codebuddy", "cbc"], &["--acp"]),
-        &[".codebuddy"],
+    npm(
+        with_state(native_cli("auggie", &["auggie"], &["--acp"]), &[".augment"]),
+        "@augmentcode/auggie",
     ),
-    with_state(
-        native_cli("grok", &["grok"], &["agent", "stdio"]),
-        &[".grok"],
+    npm(
+        with_state(native_cli("cline", &["cline"], &["--acp"]), &[".cline"]),
+        "cline",
     ),
-    with_state(
-        native_cli("openhands", &["openhands"], &["acp"]),
-        &[".openhands"],
+    npm(
+        with_state(
+            native_cli("codebuddy", &["codebuddy", "cbc"], &["--acp"]),
+            &[".codebuddy"],
+        ),
+        "@tencent-ai/codebuddy-code",
     ),
-    native_cli("kilo", &["kilo", "kilocode"], &["acp"]),
+    npm(
+        with_state(
+            native_cli("grok", &["grok"], &["agent", "stdio"]),
+            &[".grok"],
+        ),
+        "@xai-official/grok",
+    ),
+    uv(
+        with_state(
+            native_cli("openhands", &["openhands"], &["acp"]),
+            &[".openhands"],
+        ),
+        "openhands",
+    ),
+    npm(
+        native_cli("kilo", &["kilo", "kilocode"], &["acp"]),
+        "@kilocode/cli",
+    ),
     native_cli("devin", &["devin"], &["acp"]),
     native_cli("kiro", &["kiro-cli"], &["acp"]),
     native_cli("junie", &["junie"], &["--acp=true"]),
-    native_cli("qoder", &["qodercli", "qoder"], &["--acp"]),
+    npm(
+        native_cli("qoder", &["qodercli", "qoder"], &["--acp"]),
+        "@qoder-ai/qodercli",
+    ),
     native_cli("poolside", &["pool"], &["acp"]),
     native_cli("cortex", &["cortex"], &["acp", "serve"]),
-    native_cli("bob", &["bob"], &["acp"]),
+    npm(native_cli("bob", &["bob"], &["acp"]), "@ibm/bob"),
     native_cli("autohand", &["autohand"], &["--acp"]),
-    native_cli("dimcode", &["dimcode"], &["acp"]),
-    native_cli("dirac", &["dirac"], &["--acp"]),
-    native_cli("nova", &["nova"], &["acp"]),
+    npm(native_cli("dimcode", &["dimcode"], &["acp"]), "dimcode"),
+    npm(native_cli("dirac", &["dirac"], &["--acp"]), "dirac-cli"),
+    npm(native_cli("nova", &["nova"], &["acp"]), "@compass-ai/nova"),
     native_cli("kimchi", &["kimchi"], &["--mode", "acp"]),
     native_cli("crow-cli", &["crow-cli"], &["acp"]),
     native_cli("stakpak", &["stakpak"], &["acp"]),
@@ -192,28 +251,31 @@ pub(crate) static SPECS: &[Spec] = &[
             bin: "amp-acp",
             registry_id: "amp-acp",
         },
-        ..native_cli("amp", &["amp"], &[])
+        ..npm(native_cli("amp", &["amp"], &[]), "@sourcegraph/amp")
     },
     Spec {
         acp: Acp::Adapter {
             bin: "vibe-acp",
             registry_id: "mistral-vibe",
         },
-        ..with_state(native_cli("vibe", &["vibe"], &[]), &[".vibe"])
+        ..uv(
+            with_state(native_cli("vibe", &["vibe"], &[]), &[".vibe"]),
+            "mistral-vibe",
+        )
     },
     Spec {
         acp: Acp::Adapter {
             bin: "letta-acp",
             registry_id: "letta-acp",
         },
-        ..native_cli("letta", &["letta"], &[])
+        ..npm(native_cli("letta", &["letta"], &[]), "@letta-ai/letta-code")
     },
     Spec {
         acp: Acp::None,
-        ..native_cli("aider", &["aider"], &[])
+        ..uv(native_cli("aider", &["aider"], &[]), "aider-chat")
     },
     Spec {
         acp: Acp::None,
-        ..native_cli("crush", &["crush"], &[])
+        ..npm(native_cli("crush", &["crush"], &[]), "@charmland/crush")
     },
 ];

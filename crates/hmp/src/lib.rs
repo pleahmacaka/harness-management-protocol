@@ -1,11 +1,11 @@
-//! Detect, profile and launch coding agent harnesses.
+//! Detect, install, profile and launch coding agent harnesses.
 //!
 //! A harness is a coding agent CLI such as Claude Code, Codex or Gemini CLI. Every supported
 //! harness implements [`Harness`], and [`HARNESSES`] lists them all.
 //!
 //! The usual flow:
 //!
-//! 1. [`scan`] finds installs on `PATH` and in known directories.
+//! 1. [`scan`] finds installs on `PATH`, in known directories and in the hmp registry.
 //! 2. [`Install::with_profile`] applies a [`Profile`] from `profiles.toml`.
 //! 3. [`Harness::acp_command`] builds the command that runs the harness as an ACP agent.
 //!
@@ -27,7 +27,9 @@
 //! }
 //! ```
 //!
-//! [`Harness::usage`] reports rate limit windows and cost where the harness exposes them.
+//! [`install`] and [`uninstall`] manage packages, globally or in a portable prefix with its own
+//! state directory. [`Harness::usage`] reports rate limit windows and cost where the harness
+//! exposes them.
 
 #![warn(missing_docs)]
 
@@ -35,9 +37,11 @@ mod catalog;
 mod claude_code;
 mod codex;
 mod goose;
+mod install;
 mod opencode;
 mod pi;
 mod profile;
+mod registry;
 mod scan;
 mod usage;
 
@@ -49,12 +53,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
 
+use serde::{Deserialize, Serialize};
+
 pub use claude_code::ClaudeCode;
 pub use codex::Codex;
 pub use goose::Goose;
+pub use install::{InstallError, Package, install, uninstall};
 pub use opencode::OpenCode;
 pub use pi::Pi;
 pub use profile::{Profile, ProfileKey, Secret, Support, Vars, load_profile, load_profiles};
+pub use registry::registry_path;
 pub use scan::scan;
 pub use usage::{Cost, Currency, TokenCount, Usage, UsageWindow, WindowKind};
 
@@ -86,6 +94,11 @@ pub trait Harness: Send + Sync {
         common_bin_dirs()
     }
 
+    /// How [`install`] gets this harness. [`Package::None`] when hmp cannot install it.
+    fn package(&self) -> Package {
+        Package::None
+    }
+
     /// Environment variables this harness reads for each [`ProfileKey`].
     fn vars(&self) -> Vars {
         Vars::NONE
@@ -103,6 +116,14 @@ pub trait Harness: Send + Sync {
         self.vars().translate(profile)
     }
 
+    /// Whether [`install`] can put this harness in a portable prefix with its own state directory.
+    fn portable(&self) -> Support {
+        match self.package() {
+            Package::None => Support::Unsupported,
+            _ => self.supports(ProfileKey::StateDir),
+        }
+    }
+
     /// Reads the state directory, login state and ACP support of one install.
     fn probe(&self, install: Install, source: Source) -> Detected;
 
@@ -117,11 +138,23 @@ pub trait Harness: Send + Sync {
     }
 }
 
+/// Where an install lives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// The user's global package location, sharing the harness's default state directory.
+    Global,
+    /// A prefix directory holding the package and a separate state directory in `home`.
+    Portable(PathBuf),
+}
+
 /// One executable of a harness and the environment it runs with.
 #[derive(Debug, Clone)]
 pub struct Install {
     /// Id of the harness, as in [`Harness::id`].
     pub harness: &'static str,
+    /// Where the install lives.
+    pub scope: Scope,
     /// Path of the executable.
     pub bin: PathBuf,
     /// Version parsed from `--version`, when it answered in time.
@@ -131,10 +164,11 @@ pub struct Install {
 }
 
 impl Install {
-    /// An install of `bin` with no extra environment.
+    /// A global install of `bin` with no extra environment.
     pub fn new(harness: &'static str, bin: PathBuf) -> Self {
         Install {
             harness,
+            scope: Scope::Global,
             bin,
             version: None,
             env: Vec::new(),
@@ -169,6 +203,8 @@ impl Install {
 /// How [`scan`] found an install.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
+    /// Recorded in `installs.toml` by [`install`].
+    Hmp,
     /// Found on `PATH`.
     Path,
     /// Found in one of [`Harness::known_paths`], named by its label.
@@ -214,7 +250,7 @@ impl Detected {
     }
 }
 
-/// Directory holding `profiles.toml`: `HMP_CONFIG_DIR`, or `hmp` in the platform config directory.
+/// Directory holding `profiles.toml` and `installs.toml`: `HMP_CONFIG_DIR`, or `hmp` in the platform config directory.
 pub fn config_dir() -> Option<PathBuf> {
     env_path("HMP_CONFIG_DIR").or_else(|| dirs::config_dir().map(|dir| dir.join("hmp")))
 }

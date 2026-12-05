@@ -7,8 +7,8 @@ use serde_json::Value;
 use crate::profile::{path_string, real_dir};
 use crate::usage::now;
 use crate::{
-    Cost, Currency, Detected, Harness, Install, Profile, ProfileKey, Source, Support, TokenCount,
-    Usage, Vars, common_bin_dirs, env_or_home, has_any, native,
+    Cost, Currency, Detected, Harness, Install, Package, Profile, ProfileKey, Source, Support,
+    TokenCount, Usage, Vars, common_bin_dirs, env_or_home, has_any, native,
 };
 
 const XDG_DIRS: [(&str, &str); 4] = [
@@ -38,6 +38,10 @@ impl Harness for OpenCode {
         }
 
         paths
+    }
+
+    fn package(&self) -> Package {
+        Package::Npm("@opencode/cli")
     }
 
     fn vars(&self) -> Vars {

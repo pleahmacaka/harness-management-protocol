@@ -1,12 +1,13 @@
 mod tui;
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::process::{ExitCode, ExitStatus};
 
 use anyhow::{Context, Result};
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use hmp::{AcpSupport, Detected, Harness, Profile, Source, Usage, WindowKind};
+use hmp::{AcpSupport, Detected, Harness, Profile, Scope, Source, Support, Usage, WindowKind};
 
 const STALE_AFTER_SECS: i64 = 3600;
 
@@ -14,7 +15,7 @@ const STALE_AFTER_SECS: i64 = 3600;
 #[command(
     name = "hmp",
     version,
-    about = "Detect and launch coding agent harnesses"
+    about = "Detect, install and launch coding agent harnesses"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -33,6 +34,39 @@ enum Cmd {
 
         #[arg(long, help = "Profile from profiles.toml to apply")]
         profile: Option<String>,
+    },
+
+    #[command(about = "Install a harness globally or into a portable prefix")]
+    Install {
+        #[arg(value_parser = harness_ids())]
+        harness: String,
+
+        #[arg(long, help = "Version to install instead of the latest")]
+        version: Option<String>,
+
+        #[arg(long, help = "Install into this prefix with its own state directory")]
+        portable: Option<PathBuf>,
+    },
+
+    #[command(about = "Remove a harness that hmp installed")]
+    Uninstall {
+        #[arg(value_parser = harness_ids())]
+        harness: String,
+
+        #[arg(long, help = "Prefix of the portable install to remove")]
+        portable: Option<PathBuf>,
+
+        #[arg(long, help = "Also delete the state directory, including login data")]
+        purge_state: bool,
+    },
+
+    #[command(about = "Reinstall a harness that hmp installed at its latest version")]
+    Update {
+        #[arg(value_parser = harness_ids())]
+        harness: String,
+
+        #[arg(long, help = "Prefix of the portable install to update")]
+        portable: Option<PathBuf>,
     },
 
     #[command(about = "Show usage limits and cost")]
@@ -71,6 +105,17 @@ fn main() -> Result<ExitCode> {
     match cli.command {
         Cmd::Detect => print_table(&scan()),
         Cmd::Acp { harness, profile } => return run_acp(&harness, profile.as_deref(), &scan()),
+        Cmd::Install {
+            harness,
+            version,
+            portable,
+        } => run_install(&harness, version.as_deref(), portable)?,
+        Cmd::Uninstall {
+            harness,
+            portable,
+            purge_state,
+        } => run_uninstall(&harness, portable, purge_state, &scan())?,
+        Cmd::Update { harness, portable } => run_update(&harness, portable, &scan())?,
         Cmd::Usage { harness, profile } => {
             run_usage(harness.as_deref(), profile.as_deref(), &scan())?
         }
@@ -172,6 +217,71 @@ fn run_acp(id: &str, profile: Option<&str>, detected: &[Detected]) -> Result<Exi
     Ok(exit_code(status))
 }
 
+fn scope_of(portable: Option<PathBuf>) -> Result<Scope> {
+    match portable {
+        Some(prefix) => Ok(Scope::Portable(std::path::absolute(prefix)?)),
+        None => Ok(Scope::Global),
+    }
+}
+
+fn run_install(id: &str, version: Option<&str>, portable: Option<PathBuf>) -> Result<()> {
+    let harness = lookup(id)?;
+    let scope = scope_of(portable)?;
+
+    if matches!(scope, Scope::Portable(_)) && harness.portable() == Support::Unsupported {
+        eprintln!(
+            "warning: {id} cannot move its state directory; this install shares global state"
+        );
+    }
+
+    let install = hmp::install(harness, scope, version)?;
+
+    println!(
+        "Installed {id} {} at {}",
+        install.version.as_deref().unwrap_or("unknown"),
+        install.bin.display()
+    );
+
+    Ok(())
+}
+
+fn managed<'a>(id: &str, scope: &Scope, detected: &'a [Detected]) -> Result<&'a Detected> {
+    detected
+        .iter()
+        .find(|d| d.install.harness == id && d.source == Source::Hmp && d.install.scope == *scope)
+        .with_context(|| format!("no {id} install managed by hmp in that scope"))
+}
+
+fn run_update(id: &str, portable: Option<PathBuf>, detected: &[Detected]) -> Result<()> {
+    let scope = scope_of(portable)?;
+    let before = managed(id, &scope, detected)?.install.version.clone();
+    let after = hmp::install(lookup(id)?, scope, None)?;
+
+    println!(
+        "Updated {id} {} -> {}",
+        before.as_deref().unwrap_or("unknown"),
+        after.version.as_deref().unwrap_or("unknown"),
+    );
+
+    Ok(())
+}
+
+fn run_uninstall(
+    id: &str,
+    portable: Option<PathBuf>,
+    purge_state: bool,
+    detected: &[Detected],
+) -> Result<()> {
+    let harness = lookup(id)?;
+    let target = managed(id, &scope_of(portable)?, detected)?;
+
+    hmp::uninstall(harness, &target.install, purge_state)?;
+
+    println!("Removed {id} from {}", target.install.bin.display());
+
+    Ok(())
+}
+
 fn run_usage(id: Option<&str>, profile: Option<&str>, detected: &[Detected]) -> Result<()> {
     let mut seen = HashSet::new();
 
@@ -269,6 +379,7 @@ fn version_label(d: &Detected) -> &str {
 
 fn source_label(source: &Source) -> &'static str {
     match source {
+        Source::Hmp => "hmp",
         Source::Path => "PATH",
         Source::Known(label) => label,
     }

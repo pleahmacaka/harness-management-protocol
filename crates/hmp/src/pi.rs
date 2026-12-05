@@ -1,7 +1,8 @@
 use std::process::Command;
 
 use crate::{
-    Detected, Harness, Install, Source, Vars, adapter_command, env_or_home, find_adapter, has_any,
+    Detected, Harness, Install, Package, Source, Vars, adapter_command, env_or_home, find_adapter,
+    has_any,
 };
 
 /// pi coding agent.
@@ -14,6 +15,10 @@ impl Harness for Pi {
 
     fn bin_names(&self) -> &'static [&'static str] {
         &["pi"]
+    }
+
+    fn package(&self) -> Package {
+        Package::Npm("@earendil-works/pi-coding-agent")
     }
 
     fn vars(&self) -> Vars {

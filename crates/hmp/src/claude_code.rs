@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use crate::usage::{now, parse_timestamp};
 use crate::{
-    Detected, Harness, Install, Source, Usage, UsageWindow, Vars, WindowKind, adapter_command,
-    env_or_home, find_adapter,
+    Detected, Harness, Install, Package, Source, Usage, UsageWindow, Vars, WindowKind,
+    adapter_command, env_or_home, find_adapter,
 };
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -22,6 +22,10 @@ impl Harness for ClaudeCode {
 
     fn bin_names(&self) -> &'static [&'static str] {
         &["claude"]
+    }
+
+    fn package(&self) -> Package {
+        Package::Npm("@anthropic-ai/claude-code")
     }
 
     fn vars(&self) -> Vars {

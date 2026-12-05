@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use crate::usage::{now, parse_timestamp};
 use crate::{
-    Detected, Harness, Install, Source, Usage, UsageWindow, Vars, WindowKind, adapter_command,
-    env_or_home, find_adapter, has_any,
+    Detected, Harness, Install, Package, Source, Usage, UsageWindow, Vars, WindowKind,
+    adapter_command, env_or_home, find_adapter, has_any,
 };
 
 /// Codex CLI, by OpenAI.
@@ -20,6 +20,10 @@ impl Harness for Codex {
 
     fn bin_names(&self) -> &'static [&'static str] {
         &["codex"]
+    }
+
+    fn package(&self) -> Package {
+        Package::Npm("@openai/codex")
     }
 
     fn vars(&self) -> Vars {

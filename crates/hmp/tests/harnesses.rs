@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use hmp::{AcpSupport, HARNESSES, harness};
+use hmp::{AcpSupport, HARNESSES, Support, harness};
 
 use crate::common::detected;
 
@@ -64,4 +64,13 @@ fn supports_acp_follows_acp_field() {
     assert!(detected("x", bin, native).supports_acp());
     assert!(detected("x", bin, adapter).supports_acp());
     assert!(!detected("x", bin, AcpSupport::None).supports_acp());
+}
+
+#[test]
+fn portable_support_follows_package_and_state_dir() {
+    let portable = |id| harness(id).unwrap().portable();
+
+    assert_eq!(portable("codex"), Support::Native);
+    assert_eq!(portable("opencode"), Support::Emulated);
+    assert_eq!(portable("gemini"), Support::Unsupported);
 }

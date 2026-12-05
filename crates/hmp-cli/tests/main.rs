@@ -195,6 +195,20 @@ fn env_prints_translated_vars_and_masks_api_key() {
 }
 
 #[test]
+fn uninstall_refuses_installs_hmp_did_not_make() {
+    let config = tempdir().unwrap();
+
+    let output = Command::new(HMP)
+        .env("HMP_CONFIG_DIR", config.path())
+        .args(["uninstall", "codex"])
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(text(&output.stderr).contains("no codex install managed by hmp"));
+}
+
+#[test]
 fn usage_prints_cost_for_opencode() {
     let bins = tempdir().unwrap();
     let json = r#"{"range":{"from":1700000000000},"tokens":{"input":10,"output":5,"reasoning":1,"cache":{"read":0,"write":0}},"cost":2.25}"#;

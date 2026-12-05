@@ -6,13 +6,13 @@ use std::time::Duration;
 use tokio::process::{Child, Command};
 use tokio::time::{Instant, timeout_at};
 
-use crate::{Detected, Harness, Install, Source};
+use crate::{Detected, Harness, Install, Source, registry};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Finds every install of `harnesses` and probes each one.
 ///
-/// Looks on `PATH` and in [`Harness::known_paths`], drops duplicates of the
+/// Looks in `installs.toml`, on `PATH` and in [`Harness::known_paths`], drops duplicates of the
 /// same executable, and reads each version with `--version` under one shared 3 second deadline.
 pub async fn scan(harnesses: &[&'static dyn Harness]) -> Vec<Detected> {
     let candidates = candidates(harnesses);
@@ -42,7 +42,14 @@ fn candidates(harnesses: &[&'static dyn Harness]) -> Vec<(&'static dyn Harness, 
     let mut seen = HashSet::new();
     let mut found = Vec::new();
 
+    let managed = registry::installs();
+
     for &harness in harnesses {
+        let from_registry = managed
+            .iter()
+            .filter(|install| install.harness == harness.id() && install.bin.exists())
+            .map(|install| (install.clone(), Source::Hmp));
+
         let discovered = harness.bin_names().iter().flat_map(|name| {
             let on_path = which::which_all(name)
                 .into_iter()
@@ -64,7 +71,7 @@ fn candidates(harnesses: &[&'static dyn Harness]) -> Vec<(&'static dyn Harness, 
                 .collect::<Vec<_>>()
         });
 
-        for (install, source) in discovered {
+        for (install, source) in from_registry.chain(discovered) {
             let real = fs::canonicalize(&install.bin).unwrap_or_else(|_| install.bin.clone());
 
             if seen.insert(real) {
@@ -89,7 +96,7 @@ fn spawn_version(install: &Install) -> Option<Child> {
         .ok()
 }
 
-fn parse_version(stdout: &[u8]) -> Option<String> {
+pub(crate) fn parse_version(stdout: &[u8]) -> Option<String> {
     String::from_utf8_lossy(stdout)
         .split_whitespace()
         .map(|word| word.trim_start_matches('v'))
