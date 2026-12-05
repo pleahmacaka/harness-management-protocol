@@ -1,0 +1,32 @@
+[package]
+name = "tackroom"
+version = "0.1.0"
+edition = "2024"
+description = "Find, install and launch coding agent harnesses as ACP agents"
+license = "MIT"
+readme = "../../README.md"
+keywords = ["acp", "agent", "harness", "claude", "codex"]
+categories = ["development-tools"]
+autotests = false
+
+[dependencies]
+bzip2 = "0.6.1"
+dirs = "7.0.0"
+dunce = "1.0.5"
+flate2 = "1.1.11"
+jiff = "1.1.0"
+serde_json = "1.0.154"
+sha2 = "0.11.3"
+tar = "0.4.46"
+thiserror = "2.0.21"
+ureq = { version = "3.5.2", features = ["json"] }
+which = "8.0.6"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+temp-env = "0.3.6"
+tempfile = "3.27.0"
+
+[[test]]
+name = "tackroom"
+path = "tests/main.rs"
