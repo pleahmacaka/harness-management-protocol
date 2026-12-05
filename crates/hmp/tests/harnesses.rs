@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use hmp::{AcpSupport, HARNESSES, Support, harness};
+use hmp::{AcpSupport, HARNESSES, Package, Support, harness};
 
 use crate::common::detected;
 
@@ -64,6 +64,17 @@ fn supports_acp_follows_acp_field() {
     assert!(detected("x", bin, native).supports_acp());
     assert!(detected("x", bin, adapter).supports_acp());
     assert!(!detected("x", bin, AcpSupport::None).supports_acp());
+}
+
+#[test]
+fn every_harness_can_be_installed() {
+    let missing: Vec<_> = HARNESSES
+        .iter()
+        .filter(|h| h.package() == Package::None)
+        .map(|h| h.id())
+        .collect();
+
+    assert!(missing.is_empty(), "no package for {missing:?}");
 }
 
 #[test]

@@ -7,6 +7,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::binary::{self, Release};
 use crate::scan::parse_version;
 use crate::{Harness, Install, Profile, Scope, Source, registry};
 
@@ -19,6 +20,15 @@ pub enum Package {
     Npm(&'static str),
     /// PyPI package name, installed with `uv tool install`.
     Uv(&'static str),
+    /// Agent id in the ACP Registry, whose binary archive is downloaded.
+    Registry(&'static str),
+    /// The harness's own update manifest at `<base>/manifests/<platform>.json`.
+    Manifest {
+        /// Manifest base URL.
+        base: &'static str,
+        /// Executable inside the archive, when the download is an archive.
+        member: &'static str,
+    },
     /// hmp cannot install this harness.
     None,
 }
@@ -28,6 +38,20 @@ pub enum Package {
 pub enum InstallError {
     /// The harness has [`Package::None`].
     NoPackage(&'static str),
+    /// No build exists for this platform.
+    NoBuild {
+        /// Harness id.
+        harness: &'static str,
+        /// Platform name as the source spells it.
+        platform: String,
+    },
+    /// The source offers only its latest release, and another version was requested.
+    VersionUnavailable {
+        /// Harness id.
+        harness: &'static str,
+        /// The release that can be installed.
+        latest: String,
+    },
     /// npm or uv is not on `PATH`.
     ToolMissing(&'static str),
     /// npm or uv exited with an error.
@@ -37,6 +61,10 @@ pub enum InstallError {
         /// Its exit status.
         status: ExitStatus,
     },
+    /// A download or a registry lookup failed.
+    Download(String),
+    /// The download does not match its published checksum.
+    ChecksumMismatch,
     /// The package installed, but its executable is not where it should be.
     BinMissing(PathBuf),
     /// A file system error.
@@ -47,8 +75,21 @@ impl fmt::Display for InstallError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             InstallError::NoPackage(id) => write!(f, "{id} has no package hmp can install"),
+            InstallError::NoBuild { harness, platform } => {
+                write!(f, "no {harness} build for {platform}")
+            }
+            InstallError::VersionUnavailable { harness, latest } => {
+                write!(
+                    f,
+                    "only the latest {harness} release, {latest}, can be installed"
+                )
+            }
             InstallError::ToolMissing(tool) => write!(f, "{tool} is not on PATH"),
             InstallError::Failed { tool, status } => write!(f, "{tool} failed with {status}"),
+            InstallError::Download(reason) => write!(f, "download failed: {reason}"),
+            InstallError::ChecksumMismatch => {
+                f.write_str("downloaded file does not match its checksum")
+            }
             InstallError::BinMissing(path) => {
                 write!(f, "installed binary not found at {}", path.display())
             }
@@ -93,6 +134,22 @@ pub fn install(
 
             find_bin(harness, &uv_bin_dir(&scope)?)?
         }
+        Package::Registry(id) => place(
+            harness.id(),
+            binary::registry_release(harness.id(), id)?,
+            &scope,
+            version,
+        )?,
+        Package::Manifest { base, member } => {
+            let bin = harness.bin_names().first().copied().unwrap_or(harness.id());
+
+            place(
+                harness.id(),
+                binary::manifest_release(harness.id(), base, member, bin)?,
+                &scope,
+                version,
+            )?
+        }
         Package::None => return Err(InstallError::NoPackage(harness.id())),
     };
 
@@ -133,6 +190,13 @@ pub fn uninstall(
             uv(&install.scope)?.args(["tool", "uninstall", package]),
             "uv",
         )?,
+        Package::Registry(_) | Package::Manifest { .. } => {
+            let dir = package_dir(&install.scope, harness.id())?;
+
+            if dir.exists() {
+                fs::remove_dir_all(dir)?;
+            }
+        }
         Package::None => return Err(InstallError::NoPackage(harness.id())),
     }
 
@@ -152,12 +216,52 @@ pub fn uninstall(
     Ok(())
 }
 
+fn place(
+    id: &'static str,
+    release: Release,
+    scope: &Scope,
+    version: Option<&str>,
+) -> Result<PathBuf, InstallError> {
+    if version.is_some_and(|wanted| wanted != release.version) {
+        return Err(InstallError::VersionUnavailable {
+            harness: id,
+            latest: release.version,
+        });
+    }
+
+    let dir = package_dir(scope, id)?;
+
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+
+    fs::create_dir_all(&dir)?;
+
+    binary::unpack(&release, &dir).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&dir);
+    })
+}
+
 fn find_bin(harness: &dyn Harness, dir: &Path) -> Result<PathBuf, InstallError> {
     harness
         .bin_names()
         .iter()
         .find_map(|name| which::which_in(name, Some(dir), dir).ok())
         .ok_or_else(|| InstallError::BinMissing(dir.to_path_buf()))
+}
+
+fn package_dir(scope: &Scope, id: &str) -> Result<PathBuf, InstallError> {
+    match scope {
+        Scope::Portable(prefix) => Ok(prefix.join("pkg")),
+        Scope::Global => dirs::data_local_dir()
+            .map(|dir| dir.join("hmp").join("packages").join(id))
+            .ok_or_else(|| {
+                InstallError::Io(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "no local data directory",
+                ))
+            }),
+    }
 }
 
 fn versioned(package: &str, separator: &str, version: Option<&str>) -> String {

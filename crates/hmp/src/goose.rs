@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::{Detected, Harness, Install, Source, Vars, env_or_home, has_any, native};
+use crate::{Detected, Harness, Install, Package, Source, Vars, env_or_home, has_any, native};
 
 /// Goose.
 pub struct Goose;
@@ -12,6 +12,10 @@ impl Harness for Goose {
 
     fn bin_names(&self) -> &'static [&'static str] {
         &["goose"]
+    }
+
+    fn package(&self) -> Package {
+        Package::Registry("goose")
     }
 
     fn vars(&self) -> Vars {

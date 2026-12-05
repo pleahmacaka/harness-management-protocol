@@ -113,6 +113,13 @@ const fn uv(spec: Spec, package: &'static str) -> Spec {
     }
 }
 
+const fn binary(spec: Spec, registry_id: &'static str) -> Spec {
+    Spec {
+        package: Package::Registry(registry_id),
+        ..spec
+    }
+}
+
 const fn with_state(spec: Spec, state_home: &'static [&'static str]) -> Spec {
     Spec { state_home, ..spec }
 }
@@ -146,14 +153,23 @@ pub(crate) static SPECS: &[Spec] = &[
         ),
         "@github/copilot",
     ),
-    with_state(
-        native_cli("cursor", &["cursor-agent"], &["acp"]),
-        &[".cursor"],
+    binary(
+        with_state(
+            native_cli("cursor", &["cursor-agent"], &["acp"]),
+            &[".cursor"],
+        ),
+        "cursor",
     ),
-    with_state(
-        native_cli("antigravity", &["agy"], &["acp"]),
-        &[".gemini", "antigravity-cli"],
-    ),
+    Spec {
+        package: Package::Manifest {
+            base: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app",
+            member: "antigravity",
+        },
+        ..with_state(
+            native_cli("antigravity", &["agy"], &["acp"]),
+            &[".gemini", "antigravity-cli"],
+        )
+    },
     Spec {
         vars: Vars {
             state_dir: Some("QWEN_HOME"),
@@ -215,36 +231,45 @@ pub(crate) static SPECS: &[Spec] = &[
         native_cli("kilo", &["kilo", "kilocode"], &["acp"]),
         "@kilocode/cli",
     ),
-    native_cli("devin", &["devin"], &["acp"]),
-    native_cli("kiro", &["kiro-cli"], &["acp"]),
-    native_cli("junie", &["junie"], &["--acp=true"]),
+    binary(native_cli("devin", &["devin"], &["acp"]), "devin"),
+    binary(native_cli("kiro", &["kiro-cli"], &["acp"]), "kiro"),
+    binary(native_cli("junie", &["junie"], &["--acp=true"]), "junie"),
     npm(
         native_cli("qoder", &["qodercli", "qoder"], &["--acp"]),
         "@qoder-ai/qodercli",
     ),
-    native_cli("poolside", &["pool"], &["acp"]),
-    native_cli("cortex", &["cortex"], &["acp", "serve"]),
+    binary(native_cli("poolside", &["pool"], &["acp"]), "poolside"),
+    binary(
+        native_cli("cortex", &["cortex"], &["acp", "serve"]),
+        "cortex-code",
+    ),
     npm(native_cli("bob", &["bob"], &["acp"]), "@ibm/bob"),
-    native_cli("autohand", &["autohand"], &["--acp"]),
+    binary(
+        native_cli("autohand", &["autohand"], &["--acp"]),
+        "autohand",
+    ),
     npm(native_cli("dimcode", &["dimcode"], &["acp"]), "dimcode"),
     npm(native_cli("dirac", &["dirac"], &["--acp"]), "dirac-cli"),
     npm(native_cli("nova", &["nova"], &["acp"]), "@compass-ai/nova"),
-    native_cli("kimchi", &["kimchi"], &["--mode", "acp"]),
-    native_cli("crow-cli", &["crow-cli"], &["acp"]),
-    native_cli("stakpak", &["stakpak"], &["acp"]),
+    binary(
+        native_cli("kimchi", &["kimchi"], &["--mode", "acp"]),
+        "kimchi",
+    ),
+    binary(native_cli("crow-cli", &["crow-cli"], &["acp"]), "crow-cli"),
+    binary(native_cli("stakpak", &["stakpak"], &["acp"]), "stakpak"),
     Spec {
         acp: Acp::Native {
             args: &["acp"],
             env: &[("VT_ACP_ENABLED", "1")],
         },
-        ..native_cli("vtcode", &["vtcode"], &[])
+        ..binary(native_cli("vtcode", &["vtcode"], &[]), "vtcode")
     },
     Spec {
         acp: Acp::Native {
             args: &["acp"],
             env: &[("MUSE_EXPERIMENTAL_ACP", "on")],
         },
-        ..native_cli("muse", &["muse"], &[])
+        ..binary(native_cli("muse", &["muse"], &[]), "muse-code")
     },
     Spec {
         acp: Acp::Adapter {

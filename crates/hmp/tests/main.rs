@@ -1,5 +1,6 @@
 mod common;
 
+mod binary;
 mod catalog;
 mod claude_code;
 mod codex;

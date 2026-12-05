@@ -33,6 +33,7 @@
 
 #![warn(missing_docs)]
 
+mod binary;
 mod catalog;
 mod claude_code;
 mod codex;
