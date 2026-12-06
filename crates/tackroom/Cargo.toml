@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Find, install and launch coding agent harnesses as ACP agents"
 license = "MIT"
+repository = "https://github.com/pleahmacaka/tackroom"
 readme = "../../README.md"
 keywords = ["acp", "agent", "harness", "claude", "codex"]
 categories = ["development-tools"]

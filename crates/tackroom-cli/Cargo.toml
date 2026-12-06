@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Command line tool for trying the tackroom library"
 license = "MIT"
+repository = "https://github.com/pleahmacaka/tackroom"
 readme = "../../README.md"
 keywords = ["acp", "agent", "harness", "claude", "codex"]
 categories = ["development-tools", "command-line-utilities"]

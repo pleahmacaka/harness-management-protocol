@@ -1,6 +1,22 @@
-# tackroom
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="tackroom" width="480">
+  </picture>
+</p>
 
-A Rust library that finds, installs and launches coding agent harnesses such as Claude Code, Codex, Gemini CLI and OpenCode, and runs any of them as an [Agent Client Protocol](https://agentclientprotocol.com) (ACP) agent over stdio. `tackroom-cli` is a small CLI for trying the library by hand.
+<p align="center">
+  <a href="https://crates.io/crates/tackroom"><img src="https://img.shields.io/crates/v/tackroom" alt="crates.io"></a>
+  <a href="https://docs.rs/tackroom"><img src="https://docs.rs/tackroom/badge.svg" alt="docs.rs"></a>
+</p>
+
+A Rust library that finds, installs and launches coding agent harnesses such as Claude Code, Codex, Gemini CLI and OpenCode, and runs any of them as an [Agent Client Protocol](https://agentclientprotocol.com) agent. It can also point a harness at your own OpenAI, Anthropic or Gemini compatible endpoint.
+
+## Installation
+
+```sh
+cargo add tackroom
+```
 
 ## Usage
 
@@ -8,8 +24,7 @@ A Rust library that finds, installs and launches coding agent harnesses such as 
 use tackroom::{Api, Endpoint, Scope};
 
 let codex = tackroom::harness("codex").unwrap();
-
-let found = tackroom::scan([codex]);
+let dir = std::path::PathBuf::from("agents/codex");
 
 tackroom::install(codex, Scope::Portable(dir.clone()), None)?;
 let mut agent = tackroom::open(codex, &dir)?;
@@ -27,20 +42,6 @@ if codex.supports(Api::OpenAiResponses) {
 let child = agent.acp_command().unwrap().spawn()?;
 ```
 
-`scan` finds installs on `PATH` and in the usual install directories. A portable install keeps its state in `<dir>/home` and is reopened later from the same directory with `open`. The library writes no files outside the install directories.
+## License
 
-## Endpoints
-
-`harness.supports(api)` tells whether a harness can use a custom endpoint for that API. `set_endpoint` then sets only the environment variables and arguments that the harness documents. Write `base_url` the way the vendor SDK expects it:
-
-| `Api` | `base_url` |
-|---|---|
-| `OpenAi`, `OpenAiResponses` | with `/v1`, such as `https://api.openai.com/v1` |
-| `Anthropic` | without `/v1`, such as `https://api.anthropic.com` |
-| `Gemini` | origin only, such as `https://generativelanguage.googleapis.com` |
-
-## Adding a harness
-
-Add an entry to `crates/tackroom/src/harnesses/catalog.rs`. A harness with its own state lookup, usage reader or endpoint format gets a module beside it.
-
-Licensed under [MIT](LICENSE).
+[MIT](LICENSE)
